@@ -63,13 +63,11 @@ enum SmartNetwork {
             return userCookie
         }
 
-        lock.lock()
-        let validCache = !forceRefresh && !cachedTtwid.isEmpty && Date() < cachedTtwidExpiry
-        let current = cachedTtwid
-        lock.unlock()
-        if validCache {
-            return mergeCookie(userCookie, ttwid: current)
+        let cached = readCachedTtwid(forceRefresh: forceRefresh)
+        if cached.valid {
+            return mergeCookie(userCookie, ttwid: cached.value)
         }
+        let current = cached.value
 
         if let fetched = await fetchTtwidFromLivePage(), !fetched.isEmpty {
             storeTtwid(fetched)
@@ -84,11 +82,18 @@ enum SmartNetwork {
         return mergeCookie(userCookie, ttwid: current)
     }
 
+    private static func readCachedTtwid(forceRefresh: Bool) -> (valid: Bool, value: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        let valid = !forceRefresh && !cachedTtwid.isEmpty && Date() < cachedTtwidExpiry
+        return (valid, cachedTtwid)
+    }
+
     private static func storeTtwid(_ value: String) {
         lock.lock()
+        defer { lock.unlock() }
         cachedTtwid = value
         cachedTtwidExpiry = Date().addingTimeInterval(25 * 60)
-        lock.unlock()
     }
 
     private static func mergeCookie(_ base: String, ttwid: String) -> String {

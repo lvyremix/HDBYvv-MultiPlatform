@@ -311,6 +311,7 @@ struct SearchRoomView: View {
     @State private var platform: LivePlatform = .douyin
     @State private var roomIdInput: String = ""
     @State private var targetRoom: LiveRoomItem?
+    @State private var navigateToRoom = false
 
     var body: some View {
         NavigationStack {
@@ -336,6 +337,7 @@ struct SearchRoomView: View {
                             viewers: "",
                             category: "直达"
                         )
+                        navigateToRoom = true
                     }
                     .disabled(roomIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -346,8 +348,10 @@ struct SearchRoomView: View {
                 }
             }
             .navigationTitle("房间号直达")
-            .navigationDestination(item: $targetRoom) { room in
-                LivePlayerView(room: room)
+            .navigationDestination(isPresented: $navigateToRoom) {
+                if let targetRoom {
+                    LivePlayerView(room: targetRoom)
+                }
             }
         }
     }
