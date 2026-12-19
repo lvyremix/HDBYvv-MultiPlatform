@@ -1,0 +1,19 @@
+# Build outputs
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+**/*.suo
+dist/
+*.apk
+*.ipa
+*.exe
+*.zip
+*.jks
+*.keystore
+*.log
+__pycache__/
+*.pyc
+build/
+DerivedData/
+*.xcodeproj/
