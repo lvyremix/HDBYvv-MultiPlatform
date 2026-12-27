@@ -1,55 +1,53 @@
-name: Android upstream verification
+name: Android upstream sync
 on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
   push:
     branches: [android-sync-check]
 permissions:
   contents: read
+concurrency:
+  group: android-sync-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  check:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      built: ${{ steps.source.outputs.build }}
+      version: ${{ steps.source.outputs.version }}
+      date: ${{ steps.source.outputs.date }}
+      digest: ${{ steps.source.outputs.digest }}
+      tag: ${{ steps.source.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Java 21
+        with:
+          persist-credentials: false
+      - id: source
+        name: Locate latest stable upstream APK
+        env:
+          RECHECK: ${{ github.event_name != 'schedule' }}
+        run: |
+          curl -fsSL --retry 3 'https://api.github.com/repos/leonwu85/HDBYvv/releases?per_page=30' -o releases.json
+          python3 android-patch/select_release.py releases.json
+      - if: steps.source.outputs.build == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Download upstream APK & patching tools
-        run: |
-          mkdir -p work/tools work/helper_cls work/helper_smali
-          curl -fsSL -o work/upstream.apk \
-            "https://github.com/leonwu85/HDBYvv/releases/download/hdbyvv/HDBYvv-1.0.6-release-261225.apk"
-          echo "749d3fc4297f9f0546130ee88fa0879b75b270b35a5b1d8e646e77e890cd9be6  work/upstream.apk" | sha256sum -c -
-          curl -fsSL -o work/tools/apktool.jar \
-            "https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar"
-          curl -fsSL -o work/tools/r8.jar \
-            "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.5.35/r8-8.5.35.jar"
-          curl -fsSL -o work/tools/uber-apk-signer.jar \
-            "https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar"
-
-      - name: Compile DouyinFixHelper and patch APK
-        run: |
-          javac --release 8 -d work/helper_cls android-patch/src/com/hdbyvv/fix/DouyinFixHelper.java
-          java -cp work/tools/r8.jar com.android.tools.r8.D8 \
-            --min-api 23 --output work/helper_dex.zip work/helper_cls/com/hdbyvv/fix/*.class
-          java -jar work/tools/apktool.jar d -f -r work/helper_dex.zip -o work/helper_smali
-          java -jar work/tools/apktool.jar d -f work/upstream.apk -o work/apk_work
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          for p in Path('work/apk_work').glob('smali*/*.smali'):
-              s=p.read_text()
-              if 'im/fetch' in s or 'WebcastChatMessage' in s or p.stem in ['w86','cb2'] or re.search(r'^\.method public static \w+\(L\w+;Ljava/lang/String;Ljava/lang/String;J\)Ljava/lang/String;',s,re.M):
-                  print('CLASS',p.stem,'im/fetch' in s)
-                  for z in re.findall(r'(?m)^\.method .+?\n[\s\S]*?\.end method',s):
-                      if 'im/fetch' in z or 'SDK_INT' in z and p.stem=='w86' or 'Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;' in z[:150] or 'Ljava/util/Map;' in z and 'im/fetch' in s or p.stem=='cb2' and '-><init>([B)V' in z:
-                          lines=[l.strip() for l in z.splitlines() if l.strip() and '.line ' not in l]
-                          print('SIG',p.stem,lines[0],lines[1])
-                          for i,l in enumerate(lines):
-                              if re.search(r'if-lt v1, v4|Lv86;->E:|iget-object p0, p0, .*:(Ljava/util/Map;|Ljava/lang/String;)|im/fetch|invoke-static .*Ljava/util/Map;|-><init>\(\[B\)V',l):
-                                  print('LOC',p.stem,' '.join(lines[max(i-2,0):i+5])[:290])
-          PY
-          java -jar work/tools/uber-apk-signer.jar --apks work/upstream.apk --out work/test --allowResign
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs work/test/*.apk | grep 'certificate SHA-256 digest'
+      - if: steps.source.outputs.build == 'true'
+        name: Authenticate, patch, rebuild and verify Android
+        env:
+          VERSION: ${{ steps.source.outputs.version }}
+          ASSET: ${{ steps.source.outputs.asset_id }}
+          DIGEST: ${{ steps.source.outputs.digest }}
+        run: bash android-patch/build.sh
+      - if: steps.source.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-verified
+          path: work/out/
+          if-no-files-found: error
+      - if: failure()
+        run: echo 'Android sync failed before publishing. Check APK signature, mapping, patch anchors and output verification in the failed step.' >> "$GITHUB_STEP_SUMMARY"
