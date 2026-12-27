@@ -36,34 +36,20 @@ jobs:
             --min-api 23 --output work/helper_dex.zip work/helper_cls/com/hdbyvv/fix/*.class
           java -jar work/tools/apktool.jar d -f -r work/helper_dex.zip -o work/helper_smali
           java -jar work/tools/apktool.jar d -f work/upstream.apk -o work/apk_work
-          curl -fsSL https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/download/v1.0.4-fix1/HDBYvv-1.0.4-fixed-android.apk -o old.apk
-          echo '92ce679f9175bdb7d05b68968d15a519dc4382eb63fff2e63914a6097c5aabd4  old.apk' | sha256sum -c -
-          java -jar work/tools/apktool.jar d -f -r old.apk -o old
-          sha256sum work/tools/*
           python3 - <<'PY'
           from pathlib import Path
-          import re,collections,difflib
-          def shape(s):
-           return re.sub(r'L[\w$]+;|->\w+|\.line \d+|:cond_\w+|:goto_\w+','_',s)
-          old={p.stem:p.read_text() for p in Path('old').glob('smali*/*.smali') if p.stem in 'vv5 n22 ls6 q32 s57 j22 t22'.split()}
-          def features(s):
-           return set(re.findall(r'".{4,100}?"',s))|set(re.findall(r'\.method [^\n]+',shape(s)))
-          ref={k:features(v) for k,v in old.items()}
-          scores=collections.defaultdict(list)
+          import re
           for p in Path('work/apk_work').glob('smali*/*.smali'):
-           s=p.read_text()
-           f=features(s)
-           for k,r in ref.items():
-            scores[k].append((round(len(f&r)/max(1,len(f|r)),3),str(p)))
-          for k in sorted(ref):
-           a=sorted(scores[k],reverse=True)[:3]
-           print('MATCH',k,a)
-           s=Path(a[0][1]).read_text()
-           for m in re.finditer(r'(?m)^\.method .+?\n[\s\S]*?\.end method',s):
-            z=m.group()
-            if (k=='j22' and '-><init>([B)V' in z) or (k=='ls6' and 'live.douyin.com' in z) or (k=='n22' and 'Ljava/util/List;' in z) or (k=='vv5' and 'SDK_INT' in z) or (k=='s57' and ('Ljava/lang/String;Ljava/lang/String;J)' in z or 'Ljava/util/Map;' in z)) or (k=='q32' and ')Ljava/util/Map;' in z[:110]) or (k=='t22' and 'WebcastAudio' in z):
-             lines=[l.strip() for l in z.splitlines() if l.strip() and '.line ' not in l]
-             print('METHOD',k,lines[0],lines[1])
-             for i,l in enumerate(lines):
-              if re.search(r'NO_PROXY|live\.douyin\.com|-><init>\(\[B\)V|SDK_INT|:pswitch_0$|^iget-object p0, p0, .*:(Ljava/util/Map;|Ljava/lang/String;)|WebcastAudio',l):print('ANCHOR',k,' '.join(lines[max(i-1,0):i+5])[:370])
+              s=p.read_text()
+              if 'im/fetch' in s or 'WebcastChatMessage' in s or p.stem in ['w86','cb2'] or re.search(r'^\.method public static \w+\(L\w+;Ljava/lang/String;Ljava/lang/String;J\)Ljava/lang/String;',s,re.M):
+                  print('CLASS',p.stem,'im/fetch' in s)
+                  for z in re.findall(r'(?m)^\.method .+?\n[\s\S]*?\.end method',s):
+                      if 'im/fetch' in z or 'SDK_INT' in z and p.stem=='w86' or 'Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;' in z[:150] or 'Ljava/util/Map;' in z and 'im/fetch' in s or p.stem=='cb2' and '-><init>([B)V' in z:
+                          lines=[l.strip() for l in z.splitlines() if l.strip() and '.line ' not in l]
+                          print('SIG',p.stem,lines[0],lines[1])
+                          for i,l in enumerate(lines):
+                              if re.search(r'if-lt v1, v4|Lv86;->E:|iget-object p0, p0, .*:(Ljava/util/Map;|Ljava/lang/String;)|im/fetch|invoke-static .*Ljava/util/Map;|-><init>\(\[B\)V',l):
+                                  print('LOC',p.stem,' '.join(lines[max(i-2,0):i+5])[:290])
           PY
+          java -jar work/tools/uber-apk-signer.jar --apks work/upstream.apk --out work/test --allowResign
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs work/test/*.apk | grep 'certificate SHA-256 digest'
