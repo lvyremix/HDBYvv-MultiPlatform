@@ -1,0 +1,92 @@
+name: Android upstream sync
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android-patch/**', '.github/workflows/android-sync.yml']
+permissions:
+  contents: read
+concurrency:
+  group: android-sync-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      built: ${{ steps.source.outputs.build }}
+      version: ${{ steps.source.outputs.version }}
+      date: ${{ steps.source.outputs.date }}
+      digest: ${{ steps.source.outputs.digest }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: source
+        name: Locate latest stable upstream APK
+        env:
+          RECHECK: ${{ github.event_name != 'schedule' }}
+        run: |
+          curl -fsSL --retry 3 'https://api.github.com/repos/leonwu85/HDBYvv/releases?per_page=30' -o releases.json
+          python3 android-patch/select_release.py releases.json
+      - if: steps.source.outputs.build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: steps.source.outputs.build == 'true'
+        name: Authenticate, patch, rebuild and verify Android
+        env:
+          VERSION: ${{ steps.source.outputs.version }}
+          ASSET: ${{ steps.source.outputs.asset_id }}
+          DIGEST: ${{ steps.source.outputs.digest }}
+        run: bash android-patch/build.sh
+      - if: steps.source.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-verified
+          path: work/out/
+          if-no-files-found: error
+      - if: failure()
+        run: echo 'Android sync failed before publishing. Check APK signature, mapping, patch anchors and output verification in the failed step.' >> "$GITHUB_STEP_SUMMARY"
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+      DATE: ${{ needs.build.outputs.date }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-verified
+          path: release
+      - name: Publish verified APK and refresh homepage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS
+          apk="HDBYvv-$VERSION-fixed-android.apk"
+          hash=$(sha256sum "$apk" | cut -d' ' -f1)
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            printf '%s\n\n' "基于 leonwu85/HDBYvv $VERSION ($DATE)。自动应用抖音弹幕修复。仅更新 Android，Windows 和 iOS 沿用独立版本。" "已检查上游证书、补丁、包名、版本、对齐和签名，未进行真机播放测试。" "沿用 1.0.4-fix1 的公开调试签名。请仅从本仓库下载并核对 SHA256。与上游原版签名不同，卸载原版前请备份数据。" "原包 SHA256：$DIGEST" "修复版 SHA256：$hash" > notes.md
+            gh release create "$TAG" "$apk" SHA256SUMS --target "$GITHUB_SHA" --title "Android $VERSION · 抖音弹幕修复版 ($DATE)" --notes-file notes.md
+          fi
+          gh release view "$TAG" --json assets,isDraft | jq -e --arg name "$apk" '(.isDraft == false) and any(.assets[]; .name == $name and .state == "uploaded")'
+          cd ..
+          python3 android-patch/update_readme.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md android-patch/upstream.json
+          git diff --cached --quiet || (git commit -m "docs: Android $VERSION ($DATE)" && git push origin HEAD:main)

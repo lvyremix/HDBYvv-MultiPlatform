@@ -1,4 +1,16 @@
-# HDBYvv MultiPlatform (`v1.0.4-fix1`)
+# HDBYvv MultiPlatform
+
+<!-- android -->[下载 Android 1.0.4 修复版（261218）](https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/download/v1.0.4-fix1/HDBYvv-1.0.4-fixed-android.apk)<!-- /android -->
+
+[Windows 和 iOS 下载](https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/tag/v1.0.4-fix1) · [Android 同步记录](https://github.com/lvyremix/HDBYvv-MultiPlatform/actions/workflows/android-sync.yml)
+
+Android 每 6 小时检查 [上游 Releases](https://github.com/leonwu85/HDBYvv/releases)，按 APK 文件名中的版本和日期判断更新。可在 Actions → Android upstream sync 手动运行。首次适配见下方 1.0.4 记录，新版本按方法结构定位，混淆类名可能不同。
+
+发布前检查 GitHub 附件摘要、上游证书、包名、版本、补丁定位、重新打包结果、对齐和修复版签名。定位失败或有歧义时停止发布，请查看 Actions 失败日志。自动验证不包含真机播放和弹幕测试。
+
+**安装注意**　Android 修复版沿用公开调试签名，签名不能作为发布者身份证明。请从本仓库 Releases 下载并核对 SHA256。上游原版与修复版签名不同，卸载前请备份数据。
+
+## 1.0.4 初始适配记录
 
 基于上游项目 [`leonwu85/HDBYvv`](https://github.com/leonwu85/HDBYvv) (`v1.0.4`) 进行反编译定位与修复，解决在透明代理 / Fake-IP / 软路由分流网络环境下无法加载抖音直播弹幕的问题，并同时提供 **Android 修复版 APK**、**Windows 单文件免安装客户端** 与 **iOS 原生 SwiftUI 客户端**。
 
@@ -59,10 +71,10 @@
 
 ## 四、本地测试与 CI 构建
 
-仓库通过 GitHub Actions (`.github/workflows/build-multiplatform.yml`) 自动并行构建三端：
+桌面和 iOS 使用独立构建流程。
 - `build-ios` (`macos-15`)：XcodeGen + `xcodebuild` 生成无签名 `.ipa`
 - `build-windows` (`windows-latest`)：运行离线单元测试 + 发布单文件 `.exe`
-- `verify-android-patch` (`ubuntu-latest`)：从上游下载原包校验 SHA256，编译 `DouyinFixHelper`，应用 `apply_patch.py`，重打包并验证签名
+- Android 使用 `.github/workflows/android-sync.yml` 独立检测、构建和发布。
 
 ### 免责声明
 本项目仅供学习与网络协议调试交流使用，直播流及弹幕数据版权归各原平台及主播所有。
