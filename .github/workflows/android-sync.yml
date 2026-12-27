@@ -8,15 +8,60 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Check release assets and signing certificates
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download upstream APK & patching tools
         run: |
-          set -eu
-          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
-          for repo in leonwu85/HDBYvv lvyremix/HDBYvv-MultiPlatform; do
-            curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=10" > releases.json
-            jq -r '.[] | .tag_name, (.assets[] | select(.name|endswith(".apk")) | [.name,.digest] | @tsv)' releases.json | head -24
-            url=$(jq -r '[.[]|.assets[]|select(.name|endswith(".apk"))][0].browser_download_url' releases.json)
-            curl -fsSL "$url" -o app.apk
-            apksigner verify --print-certs app.apk | grep 'certificate SHA-256 digest'
-            aapt dump badging app.apk | head -1
-          done
+          mkdir -p work/tools work/helper_cls work/helper_smali
+          curl -fsSL -o work/upstream.apk \
+            "https://github.com/leonwu85/HDBYvv/releases/download/hdbyvv/HDBYvv-1.0.6-release-261225.apk"
+          echo "749d3fc4297f9f0546130ee88fa0879b75b270b35a5b1d8e646e77e890cd9be6  work/upstream.apk" | sha256sum -c -
+          curl -fsSL -o work/tools/apktool.jar \
+            "https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar"
+          curl -fsSL -o work/tools/r8.jar \
+            "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.5.35/r8-8.5.35.jar"
+          curl -fsSL -o work/tools/uber-apk-signer.jar \
+            "https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar"
+
+      - name: Compile DouyinFixHelper and patch APK
+        run: |
+          javac --release 8 -d work/helper_cls android-patch/src/com/hdbyvv/fix/DouyinFixHelper.java
+          java -cp work/tools/r8.jar com.android.tools.r8.D8 \
+            --min-api 23 --output work/helper_dex.zip work/helper_cls/com/hdbyvv/fix/*.class
+          java -jar work/tools/apktool.jar d -f -r work/helper_dex.zip -o work/helper_smali
+          java -jar work/tools/apktool.jar d -f work/upstream.apk -o work/apk_work
+          java -jar work/tools/apktool.jar d -f -r dist/android/*.apk -o old
+          sha256sum work/tools/*
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,collections,difflib
+          def shape(s):
+           return re.sub(r'L[\w$]+;|->\w+|\.line \d+|:cond_\w+|:goto_\w+','_',s)
+          old={p.stem:p.read_text() for p in Path('old').glob('smali*/*.smali') if p.stem in 'vv5 n22 ls6 q32 s57 j22 t22'.split()}
+          def features(s):
+           return set(re.findall(r'".{4,100}?"',s))|set(re.findall(r'\.method [^\n]+',shape(s)))
+          ref={k:features(v) for k,v in old.items()}
+          scores=collections.defaultdict(list)
+          for p in Path('work/apk_work').glob('smali*/*.smali'):
+           s=p.read_text()
+           f=features(s)
+           for k,r in ref.items():
+            scores[k].append((round(len(f&r)/max(1,len(f|r)),3),str(p)))
+          for k in sorted(ref):
+           a=sorted(scores[k],reverse=True)[:3]
+           print('MATCH',k,a)
+           s=Path(a[0][1]).read_text()
+           for m in re.finditer(r'(?m)^\.method .+?\n[\s\S]*?\.end method',s):
+            z=m.group()
+            if (k=='j22' and '-><init>([B)V' in z) or (k=='ls6' and 'live.douyin.com' in z) or (k=='n22' and 'Ljava/util/List;' in z) or (k=='vv5' and 'SDK_INT' in z) or (k=='s57' and ('Ljava/lang/String;Ljava/lang/String;J)' in z or 'Ljava/util/Map;' in z)) or (k=='q32' and ')Ljava/util/Map;' in z[:110]) or (k=='t22' and 'WebcastAudio' in z):
+             lines=[l.strip() for l in z.splitlines() if l.strip() and '.line ' not in l]
+             print('METHOD',k,lines[0],lines[1])
+             for i,l in enumerate(lines):
+              if re.search(r'NO_PROXY|live\.douyin\.com|-><init>\(\[B\)V|SDK_INT|:pswitch_0$|^iget-object p0, p0, .*:(Ljava/util/Map;|Ljava/lang/String;)|WebcastAudio',l):print('ANCHOR',k,' '.join(lines[max(i-1,0):i+5])[:370])
+          PY
