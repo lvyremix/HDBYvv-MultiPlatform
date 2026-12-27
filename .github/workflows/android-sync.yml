@@ -36,7 +36,9 @@ jobs:
             --min-api 23 --output work/helper_dex.zip work/helper_cls/com/hdbyvv/fix/*.class
           java -jar work/tools/apktool.jar d -f -r work/helper_dex.zip -o work/helper_smali
           java -jar work/tools/apktool.jar d -f work/upstream.apk -o work/apk_work
-          java -jar work/tools/apktool.jar d -f -r dist/android/*.apk -o old
+          curl -fsSL https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/download/v1.0.4-fix1/HDBYvv-1.0.4-fixed-android.apk -o old.apk
+          echo '92ce679f9175bdb7d05b68968d15a519dc4382eb63fff2e63914a6097c5aabd4  old.apk' | sha256sum -c -
+          java -jar work/tools/apktool.jar d -f -r old.apk -o old
           sha256sum work/tools/*
           python3 - <<'PY'
           from pathlib import Path
