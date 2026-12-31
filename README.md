@@ -1,6 +1,6 @@
 # HDBYvv MultiPlatform
 
-<!-- android -->[下载 Android 1.0.6 修复版（261225）](https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/download/android-v1.0.6-261225-fix1/HDBYvv-1.0.6-fixed-android.apk)<!-- /android -->
+<!-- android -->[下载 Android 1.0.7 修复版（261230）](https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/download/android-v1.0.7-261230-fix1/HDBYvv-1.0.7-fixed-android.apk)<!-- /android -->
 
 [Windows 和 iOS 下载](https://github.com/lvyremix/HDBYvv-MultiPlatform/releases/tag/v1.0.4-fix1) · [Android 同步记录](https://github.com/lvyremix/HDBYvv-MultiPlatform/actions/workflows/android-sync.yml)
 
