@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+python3 android-patch/test_compat.py
 export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1):$PATH"
 mkdir -p work/tools work/helper_cls work/out
 curl -fLsS --retry 3 -H 'Accept: application/octet-stream' "https://api.github.com/repos/leonwu85/HDBYvv/releases/assets/$ASSET" -o work/upstream.apk
@@ -44,5 +45,5 @@ set +x
 for method in resolveDns ensureCookie decompressIfGzip patchImFetchUrl enrichImHeaders; do
   grep -rqF "DouyinFixHelper;->$method(" work/check/smali* --exclude=DouyinFixHelper.smali
 done
-grep -rqF WebcastScreenChatMessage work/check/smali* --exclude=DouyinFixHelper.smali
+python3 android-patch/compat.py work/check
 (cd work/out && sha256sum *.apk > SHA256SUMS)
