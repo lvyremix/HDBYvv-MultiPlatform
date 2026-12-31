@@ -3,11 +3,13 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from compat import find_sdk_guard, patch_chat_initializer
 
 root, helper = map(Path, sys.argv[1:])
 H = "Lcom/hdbyvv/fix/DouyinFixHelper;->"
 methods = re.compile(r'(?ms)^\.method [^\n]*\n.*?^\.end method')
 targets = {}
+sdk_candidates = []
 def register(key, path, body):
     if key in targets:
         raise ValueError(f"Ambiguous {key}: {targets[key][0]} and {path}")
@@ -37,8 +39,18 @@ for path in root.glob("smali*/*.smali"):
             register("url",path,body)
         if '"https://live.douyin.com"' in body and '"referer"' in body and re.search(r'public static \w+\(L\w+;\)L\w+;',sig) and 'iget-object p0, p0,' in body:
             register("im",path,body)
-        if 'SDK_INT:I' in body and '<clinit>' in sig and re.search(r'if-lt v1, v4, :cond_\w+\s+(?:\.line \d+\s+)*sget-object v1, (L\w+;)->E:\1',body):
-            register("sdk",path,body)
+        if "SDK_INT:I" in body and "<clinit>" in sig:
+            sdk_candidates.append((path, body))
+
+dns_class = targets["dns"][0].stem
+sdk_patterns = {}
+for path, body in sdk_candidates:
+    pattern = find_sdk_guard(body, dns_class)
+    if pattern:
+        register("sdk", path, body)
+        sdk_patterns["sdk"] = pattern
+if "sdk" not in targets:
+    raise ValueError("No unique SDK guard for the located DNS class")
 
 def once(body, pattern, replacement):
     hits=list(re.finditer(pattern,body,re.M))
@@ -46,14 +58,17 @@ def once(body, pattern, replacement):
         raise ValueError(f"Expected one {pattern} in {body.splitlines()[0]}, got {len(hits)}")
     return re.sub(pattern,replacement,body,count=1,flags=re.M)
 
-def change(key, pattern, replacement):
+def replace_method(key, new):
     path, old = targets[key]
-    new = once(old,pattern,replacement)
     text=path.read_text()
     if text.count(old)!=1:
         raise ValueError("Overlapping or duplicate method: "+key)
-    path.write_text(text.replace(old,new))
+    if old != new:
+        path.write_text(text.replace(old,new))
     targets[key]=(path,new)
+
+def change(key, pattern, replacement):
+    replace_method(key, once(targets[key][1], pattern, replacement))
 
 if targets["cookie"][0]!=targets["headers"][0]:
     raise ValueError("Cookie methods disagree")
@@ -66,15 +81,13 @@ cookie=hook('p0','ensureCookie','(Ljava/lang/String;)Ljava/lang/String;')
 change("cookie",r'^    \.locals 5$',r'\g<0>\n    '+cookie)
 change("headers",r'iget-object p0, p0, L\w+;->\w+:Ljava/lang/String;',r'\g<0>\n    '+cookie)
 change("gzip",r'invoke-direct \{v0, v3\}, L\w+;-><init>\(\[B\)V',hook("v3","decompressIfGzip","([B)[B")+r'\n    \g<0>')
-change("chat",r'\.locals 3'+gap+r'const-string v0, "WebcastAudioChatMessage"'+gap+r'const-string v1, "WebcastFriendChatMessage"'+gap+r'const-string v2, "WebcastChatMessage"'+gap+r'filled-new-array \{v2, v0, v1\}, \[Ljava/lang/String;', '''.locals 4
-    const-string v0, "WebcastAudioChatMessage"
-    const-string v1, "WebcastFriendChatMessage"
-    const-string v2, "WebcastChatMessage"
-    const-string v3, "WebcastScreenChatMessage"
-    filled-new-array {v2, v0, v1, v3}, [Ljava/lang/String;''')
+chat_path, chat_body = targets["chat"]
+patched_chat = patch_chat_initializer(chat_body, chat_path.stem)
+if patched_chat == chat_body:
+    print("Upstream already registers WebcastScreenChatMessage; preserving chat initializer")
+replace_method("chat", patched_chat)
 
-dns_class = targets['dns'][0].stem
-change("sdk",r'if-lt v1, v4, :cond_\w+(?='+gap+r'sget-object v1, (L\w+;)->E:\1'+gap+'new-instance v1, L'+re.escape(dns_class)+';)', 'nop')
+change("sdk", sdk_patterns["sdk"], "nop")
 change("dns",r':pswitch_0(?='+gap+r'sget-object p0, (L\w+;)->E:\1)',r'\g<0>\n    '+hook('p1','resolveDns','(Ljava/lang/String;)Ljava/util/List;').replace('move-result-object p1','move-result-object p0')+r'\n    return-object p0')
 if targets['url'][0]!=targets['im'][0]:
     raise ValueError("IM methods disagree")
@@ -89,4 +102,5 @@ if len(set(p for p,_ in targets.values()))!=7:
     raise ValueError("Unexpected class overlap")
 dirs=sorted(root.glob("smali*"),key=lambda p:(len(p.name),p.name))
 shutil.copytree(helper,dirs[-1]/'com/hdbyvv/fix')
-print("All seven classes patched")
+print("All seven target classes validated; required patches applied")
+
